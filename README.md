@@ -31,7 +31,7 @@ cd Leaflyze
 pip install -r requirements.txt
 
 3️⃣ Run the Streamlit App
-streamlit run app.py
+streamlit run main.py
 
 
 OR, if you’re using FastAPI:

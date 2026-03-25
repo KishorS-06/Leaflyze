@@ -1,6 +1,6 @@
-
 import streamlit as st
 import requests
+import time
 
 # Set Streamlit theme to wide mode with custom config
 st.set_page_config(
@@ -330,7 +330,23 @@ st.markdown("""
     </div>
 """, unsafe_allow_html=True)
 
-api_url = "https://leaflyze-backend.onrender.com"
+api_url = "http://localhost:8000"
+
+def post_with_retries(url, files, max_attempts: int = 4):
+    last_response = None
+    for attempt in range(max_attempts):
+        resp = requests.post(url, files=files)
+        if resp.status_code != 429:
+            return resp
+        retry_after_header = resp.headers.get("Retry-After", "0")
+        try:
+            retry_after = int(retry_after_header)
+        except Exception:
+            retry_after = 0
+        sleep_seconds = min(2 ** attempt, 30) + retry_after
+        time.sleep(sleep_seconds)
+        last_response = resp
+    return last_response if last_response is not None else resp
 
 # Add some spacing
 st.markdown("<br>", unsafe_allow_html=True)
@@ -380,7 +396,7 @@ if uploaded_file is not None:
                 try:
                     files = {
                         "file": (uploaded_file.name, uploaded_file.getvalue(), uploaded_file.type)}
-                    response = requests.post(
+                    response = post_with_retries(
                         f"{api_url}/disease-detection-file", files=files)
                     if response.status_code == 200:
                         result = response.json()
@@ -475,7 +491,15 @@ if uploaded_file is not None:
                                     f"<div class='timestamp'>🕒 Analysis completed at {result.get('analysis_timestamp', 'N/A')}</div>", unsafe_allow_html=True)
                                 st.markdown("</div>", unsafe_allow_html=True)
                     else:
-                        st.error(f"API Error: {response.status_code}")
-                        st.write(response.text)
+                        if response.status_code == 429:
+                            st.error("API Error: 429")
+                            retry_after = response.headers.get("Retry-After")
+                            if retry_after:
+                                st.info(f"Too Many Requests. Please wait {retry_after} seconds and try again.")
+                            else:
+                                st.info("Too Many Requests. Please wait a bit and try again.")
+                        else:
+                            st.error(f"API Error: {response.status_code}")
+                            st.write(response.text)
                 except Exception as e:
                     st.error(f"Error: {str(e)}")
